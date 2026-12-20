@@ -82,10 +82,36 @@ Skip videos that have no transcript and list them in the final report.
 
 Transcripts miss what the teacher *shows*: settings panels, menu paths,
 templates, numbers on a slide. For software- or settings-heavy channels this is
-often where the real rules live. Options, cheapest first:
+often where the real rules live. Ask the user which videos are demo-heavy and
+consider doing only those. Then pick a route:
 
-- Ask the user which videos are demo-heavy and only do those.
-- `vidiq_video_watch` (credits; quote first) for a written walkthrough of visuals.
+**Option 1 — Gemini (recommended when the user has a key).** Gemini's API accepts
+a public YouTube URL as video input, so nothing is downloaded. The user creates
+an API key in Google AI Studio (aistudio.google.com → API keys); Google has
+offered a free tier, but its limits change, so don't promise "free" or a quota —
+point the user to Google's current pricing page if they ask.
+
+```bash
+export GEMINI_API_KEY=...   # the user sets this; never ask them to paste it in chat
+python scripts/gemini_watch.py WORK/videos.json --out WORK/onscreen --role "<the role>"
+```
+
+It writes `WORK/onscreen/<id>.txt` with lines like
+`[14:02] [on screen] Settings > Export > Format = JPG`. Long videos are sent in
+20-minute windows (`--chunk-minutes`). If the default model name is rejected,
+pass a current one with `--model` (model names change; check Google's list).
+Only public videos work.
+
+These notes are **model output, not ground truth**: Gemini can misread small
+text or invent a plausible value. Use them to find candidate rules, then
+spot-check any rule whose value matters (a number, a setting) by opening the
+video at that timestamp, or by grabbing a frame (Option 3). Tell the user which
+on-screen rules you spot-checked and which you didn't.
+
+**Option 2 — vidIQ** `vidiq_video_watch` (credits; quote first) for a written
+walkthrough of visuals.
+
+**Option 3 — frames, by hand.**
 - Download low-res video and grab frames at the timestamps where the speaker
   says things like "click", "set this to", "as you can see":
   `yt-dlp -f "worst[height>=360]" -o WORK/video/%(id)s.%(ext)s <url>` then
@@ -133,14 +159,19 @@ Rules for entries:
 ## 5. Verify citations
 
 ```bash
-python scripts/verify_citations.py WORK/notes --transcripts WORK/transcripts
+python scripts/verify_citations.py WORK/notes --transcripts WORK/transcripts --onscreen WORK/onscreen
 ```
 
 It checks each entry's quote appears in that video's transcript within ±45 s
 of the cited time (fuzzy, punctuation/case-insensitive). Fix every failure —
 correct the timestamp, correct the quote, or delete the entry. Re-run until it
-reports 0 failures. `[on screen]` quotes are reported as "unverifiable by
-script"; spot-check those yourself.
+reports 0 failures.
+
+`[on screen]` quotes are checked against the Gemini notes when `--onscreen` is
+given (leave it out if you didn't use Gemini). A match only shows the rule agrees
+with Gemini's notes, which are themselves model output, so the spot-check from
+step 3 still applies. Without `--onscreen`, they're reported as unchecked; check
+those yourself.
 
 ## 6. Compile the playbook skill
 
@@ -212,7 +243,7 @@ examples). Not the raw transcripts, frames or notes.
 ## Final report to the user
 
 - Videos used (count), videos skipped and why, transcript type (creator vs auto)
-- Whether on-screen content was included
+- Whether on-screen content was included, by which route, and which on-screen rules you spot-checked
 - Rule count, citation verification result (n verified / n total)
 - Conflicts found and how they were resolved
 - Gaps you noticed that the channel doesn't cover (not filled in by you)

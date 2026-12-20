@@ -2,7 +2,7 @@
 """Check that every rule's quote really appears in the cited video near the cited time.
 
 Usage:
-  python verify_citations.py <notes-dir-or-skill-dir-or-file.md> --transcripts transcripts/ [--window 45]
+  python verify_citations.py <notes-dir-or-skill-dir-or-file.md> --transcripts transcripts/ [--onscreen onscreen/] [--window 45]
 
 Parses entries of the form:
   - Source: [Title](https://www.youtube.com/watch?v=VIDEOID&t=754s) @ 12:34
@@ -12,6 +12,10 @@ each Quote is checked against the Source line immediately before it.
 
 Transcripts are the <id>.json files from fetch_transcripts.py, or <id>.txt files
 with "[mm:ss] text" lines (e.g. pasted by the user or saved from an MCP tool).
+
+Quotes starting with "[on screen]" are checked against the Gemini notes in --onscreen
+(<id>.txt from gemini_watch.py), if given. A match only proves the rule agrees with Gemini's
+notes, which are model output: those rules still need a human spot-check.
 
 Exit code 1 if any citation fails.
 """
@@ -85,10 +89,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("path")
     ap.add_argument("--transcripts", required=True)
+    ap.add_argument("--onscreen", help="dir of gemini_watch.py notes")
     ap.add_argument("--window", type=int, default=45, help="seconds either side of t=")
     a = ap.parse_args()
 
-    ok = fail = onscreen = 0
+    ok = fail = onscreen = onscreen_ok = 0
     failures = []
     for md in iter_md(a.path):
         cur = None
@@ -104,7 +109,23 @@ def main():
                 raw = q.group(1).strip()
                 where = f"{os.path.relpath(md)}:{lineno}"
                 if raw.lower().startswith("[on screen]"):
-                    onscreen += 1
+                    if not a.onscreen or cur is None:
+                        onscreen += 1
+                        continue
+                    vid, t, _ = cur
+                    segs = load_transcript(a.onscreen, vid)
+                    obs = raw[len("[on screen]"):].strip().strip('"“”\'')
+                    if segs is None:
+                        fail += 1
+                        failures.append(f"{where}  no on-screen notes for video {vid}")
+                        continue
+                    segs = [(st, re.sub(r"^\[on screen\]\s*", "", tx, flags=re.I)) for st, tx in segs]
+                    good, score = found_near(segs, obs, t, a.window)
+                    if good:
+                        onscreen_ok += 1
+                    else:
+                        fail += 1
+                        failures.append(f"{where}  {vid}@{t}s not in Gemini notes (best {score:.2f}): \"{obs[:80]}\"")
                     continue
                 quote = raw.strip('"“”\'')
                 if cur is None:
@@ -129,7 +150,8 @@ def main():
 
     for f_ in failures:
         print("FAIL", f_)
-    print(f"\nverified {ok}, failed {fail}, on-screen (check by hand) {onscreen}")
+    print(f"\nverified {ok}, failed {fail}, on-screen matching Gemini notes {onscreen_ok} "
+          f"(spot-check these), on-screen unchecked {onscreen}")
     sys.exit(1 if fail else 0)
 
 
