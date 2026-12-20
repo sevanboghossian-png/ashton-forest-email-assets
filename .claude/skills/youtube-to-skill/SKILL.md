@@ -98,9 +98,15 @@ python scripts/gemini_watch.py WORK/videos.json --out WORK/onscreen --role "<the
 
 It writes `WORK/onscreen/<id>.txt` with lines like
 `[14:02] [on screen] Settings > Export > Format = JPG`. Long videos are sent in
-20-minute windows (`--chunk-minutes`). If the default model name is rejected,
-pass a current one with `--model` (model names change; check Google's list).
-Only public videos work.
+20-minute windows (`--chunk-minutes`) when their length is known from
+`videos.json`; a single `--url` is sent whole (a 75-minute video worked in
+testing). Model names change and models get overloaded or retired: `--model`
+takes a comma-separated list tried in order, and `--list-models` shows what the
+key can call. Only public videos work.
+
+Lines whose timestamp is earlier than the line before are flagged
+`# SUSPECT TIMESTAMP` at the top of the file — in testing, Gemini put one answer
+at 6:03 that belonged near 7:03. Fix or drop those before citing them.
 
 These notes are **model output, not ground truth**: Gemini can misread small
 text or invent a plausible value. Use them to find candidate rules, then
